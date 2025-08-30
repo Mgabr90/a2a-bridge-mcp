@@ -1,0 +1,51 @@
+# Source files (only ship dist)
+src/
+
+# Development files
+scripts/build.js
+scripts/test.js
+
+# Test files
+test/
+*.test.js
+*.spec.js
+
+# Development configuration
+.eslintrc*
+.babelrc*
+tsconfig.json
+jest.config.js
+
+# Documentation
+docs/
+examples/
+GETTING_STARTED.md
+
+# Development dependencies
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Git files
+.git/
+.gitignore
+.gitattributes
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary files
+.tmp/
+*.tmp
+.DS_Store
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Optional files
+*.tgz
+.env*

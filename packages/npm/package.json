@@ -1,0 +1,93 @@
+{
+  "name": "a2a-bridge-mcp-server",
+  "version": "1.6.0",
+  "description": "Agent-to-Agent Bridge MCP Server with intelligent model fallback, cross-platform support, and automatic installation for Claude Desktop and Claude Code",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "a2a-bridge-mcp": "./bin/a2a-bridge-mcp.js",
+    "a2a-mcp-install": "./bin/install.js"
+  },
+  "scripts": {
+    "start": "node dist/index.js",
+    "dev": "node src/index.js",
+    "build": "node scripts/build.js",
+    "test": "node scripts/test.js",
+    "lint": "eslint src/ bin/ scripts/",
+    "lint:fix": "eslint src/ bin/ scripts/ --fix",
+    "typecheck": "node -c src/index.js && node -c bin/a2a-bridge-mcp.js && node -c bin/install.js",
+    "postinstall": "node scripts/postinstall.js",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "claude-desktop",
+    "gemini",
+    "gemini-cli",
+    "ai",
+    "agent-to-agent",
+    "a2a",
+    "bridge",
+    "llm"
+  ],
+  "author": {
+    "name": "A2A Bridge Project",
+    "url": "https://github.com/a2a-bridge-project"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/a2a-bridge-project/mcp-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/a2a-bridge-project/mcp-server/issues"
+  },
+  "homepage": "https://github.com/a2a-bridge-project/mcp-server#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "axios": "^1.6.0",
+    "chalk": "^5.3.0",
+    "commander": "^12.0.0",
+    "fs-extra": "^11.2.0",
+    "inquirer": "^12.9.4",
+    "node-fetch": "^2.7.0",
+    "uuid": "^10.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.34.0",
+    "eslint": "^9.34.0",
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.2"
+  },
+  "files": [
+    "dist/",
+    "bin/",
+    "templates/",
+    "scripts/postinstall.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "mcp": {
+    "server": {
+      "name": "a2a-bridge",
+      "description": "Agent-to-Agent Bridge for Gemini CLI integration",
+      "version": "1.0.0",
+      "capabilities": [
+        "tools",
+        "resources"
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

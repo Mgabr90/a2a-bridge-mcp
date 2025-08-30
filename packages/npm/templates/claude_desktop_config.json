@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "a2a-bridge": {
+      "command": "node",
+      "args": ["{SERVER_PATH}"],
+      "env": {
+        "A2A_MCP_DATA_DIR": "{DATA_DIR}",
+        "DEBUG": "a2a-bridge:*"
+      }
+    }
+  }
+}

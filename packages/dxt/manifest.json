@@ -1,0 +1,177 @@
+{
+  "dxt_version": "0.1",
+  "name": "a2a-bridge-mcp",
+  "display_name": "A2A Bridge MCP Server",
+  "version": "1.0.0",
+  "description": "Agent-to-Agent bridge enabling seamless communication between Claude Code and Gemini CLI",
+  "long_description": "The A2A Bridge MCP Server creates a seamless bridge between Claude Code and Google Gemini CLI, enabling AI-to-AI communication through standardized Agent-to-Agent (A2A) and Model Context Protocol (MCP) protocols. This extension automatically handles authentication, agent registration, and message routing, making it easy to leverage Gemini AI capabilities directly within your Claude Code workflow.",
+  "author": {
+    "name": "A2A Bridge Project",
+    "email": "contact@a2a-bridge-project.com",
+    "url": "https://github.com/a2a-bridge-project"
+  },
+  "homepage": "https://github.com/a2a-bridge-project",
+  "repository": "https://github.com/a2a-bridge-project/mcp-server",
+  "icon": "assets/icon.png",
+  "screenshots": [
+    "assets/screenshot-1.png",
+    "assets/screenshot-2.png"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "gemini",
+    "gemini-cli",
+    "ai",
+    "agent-to-agent",
+    "a2a",
+    "bridge",
+    "llm",
+    "google-ai"
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "node_version": ">=18.0.0"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "dependencies_bundled": true
+  },
+  "tools": [
+    {
+      "name": "register_agent",
+      "display_name": "Register A2A Agent",
+      "description": "Register a new Agent-to-Agent (A2A) compatible agent with the bridge server",
+      "category": "agent-management"
+    },
+    {
+      "name": "list_agents",
+      "display_name": "List Registered Agents",
+      "description": "Display all currently registered A2A agents and their capabilities",
+      "category": "agent-management"
+    },
+    {
+      "name": "send_message",
+      "display_name": "Send Message to Agent",
+      "description": "Send a message to a registered A2A agent and receive a response",
+      "category": "communication"
+    },
+    {
+      "name": "get_task_result",
+      "display_name": "Get Task Result",
+      "description": "Retrieve the result of a previously submitted task from an agent",
+      "category": "communication"
+    },
+    {
+      "name": "gemini_chat",
+      "display_name": "Chat with Gemini",
+      "description": "Chat directly with Google Gemini AI using the locally installed Gemini CLI",
+      "category": "ai-chat"
+    }
+  ],
+  "user_config": {
+    "gemini_api_key": {
+      "type": "string",
+      "title": "Gemini API Key",
+      "description": "Your Google Gemini API key (get one from https://aistudio.google.com/app/apikey)",
+      "required": false,
+      "sensitive": true,
+      "placeholder": "Enter your Gemini API key (optional if using OAuth)"
+    },
+    "gemini_model": {
+      "type": "string",
+      "title": "Default Gemini Model",
+      "description": "The default Gemini model to use for AI interactions",
+      "required": false,
+      "default": "gemini-2.0-flash-exp",
+      "options": [
+        "gemini-2.0-flash-exp",
+        "gemini-1.5-flash",
+        "gemini-1.5-pro",
+        "gemini-pro"
+      ]
+    },
+    "auto_register_gemini": {
+      "type": "boolean",
+      "title": "Auto-register Gemini CLI",
+      "description": "Automatically register the local Gemini CLI as an A2A agent",
+      "required": false,
+      "default": true
+    },
+    "data_directory": {
+      "type": "directory",
+      "title": "Data Storage Directory",
+      "description": "Directory to store agent registrations and task mappings",
+      "required": false,
+      "default": "${user_home}/.a2a-bridge"
+    }
+  },
+  "env": {
+    "A2A_BRIDGE_MODE": "mcp",
+    "GOOGLE_API_KEY": "${user_config.gemini_api_key}",
+    "GEMINI_MODEL": "${user_config.gemini_model}",
+    "A2A_MCP_DATA_DIR": "${user_config.data_directory}",
+    "NODE_ENV": "production"
+  },
+  "requirements": {
+    "description": "This extension requires Google Gemini CLI to be installed and authenticated for full functionality.",
+    "instructions": [
+      "Install Gemini CLI: npm install -g @google/gemini-cli",
+      "Authenticate with Google: gemini auth",
+      "Or provide a Gemini API key in the configuration above"
+    ],
+    "validation": {
+      "command": "gemini --version",
+      "success_pattern": "\\d+\\.\\d+\\.\\d+"
+    }
+  },
+  "features": [
+    "🌉 Seamless bridge between Claude Code and Gemini CLI",
+    "🔐 Support for both API key and OAuth authentication",
+    "🤖 Direct AI-to-AI communication via A2A protocol",
+    "📡 Automatic agent discovery and registration",
+    "💾 Persistent storage of agents and task history",
+    "⚡ Real-time message routing and response handling",
+    "🛠️ Comprehensive MCP tool suite for agent management",
+    "🔧 Easy configuration through Claude Desktop interface"
+  ],
+  "limitations": [
+    "Requires Gemini CLI installation for Gemini AI access",
+    "Google account or API key needed for Gemini authentication",
+    "Network connectivity required for A2A communication"
+  ],
+  "troubleshooting": {
+    "common_issues": [
+      {
+        "issue": "Gemini CLI not found",
+        "solution": "Install Gemini CLI globally: npm install -g @google/gemini-cli"
+      },
+      {
+        "issue": "Authentication failed",
+        "solution": "Run 'gemini auth' or provide a valid API key in settings"
+      },
+      {
+        "issue": "Agent registration fails",
+        "solution": "Check network connectivity and agent URL accessibility"
+      },
+      {
+        "issue": "MCP tools not visible",
+        "solution": "Restart Claude Desktop and check the Developer tab for errors"
+      }
+    ]
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2025-01-24",
+      "changes": [
+        "Initial release with full A2A bridge functionality",
+        "Support for Gemini CLI integration",
+        "Complete MCP tool suite implementation",
+        "Desktop Extension packaging with one-click install"
+      ]
+    }
+  ]
+}

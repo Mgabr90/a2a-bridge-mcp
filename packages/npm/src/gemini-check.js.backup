@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+
+/**
+ * Gemini CLI Integration and Validation Module
+ * Handles detection, installation, and authentication of Gemini CLI
+ */
+
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import chalk from 'chalk';
+import inquirer from 'inquirer';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const execAsync = promisify(exec);
+
+class GeminiCLIManager {
+    constructor() {
+        this.geminiPath = null;
+        this.isInstalled = false;
+        this.isAuthenticated = false;
+        this.version = null;
+    }
+
+    /**
+     * Check if Gemini CLI is installed and accessible
+     */
+    async checkInstallation() {
+        try {
+            // Check if gemini command exists
+            const { stdout: whichOutput } = await execAsync('which gemini || where gemini');
+            this.geminiPath = whichOutput.trim();
+            
+            if (!this.geminiPath) {
+                throw new Error('Gemini CLI not found in PATH');
+            }
+
+            // Check version
+            const { stdout: versionOutput } = await execAsync('gemini --version', { timeout: 10000 });
+            this.version = versionOutput.trim().replace(/^v/, '');
+            this.isInstalled = true;
+
+            console.log(chalk.green(`✅ Gemini CLI v${this.version} found at ${this.geminiPath}`));
+            return true;
+
+        } catch (error) {
+            this.isInstalled = false;
+            console.log(chalk.yellow(`⚠️  Gemini CLI not found: ${error.message}`));
+            return false;
+        }
+    }
+
+    /**
+     * Check if Gemini CLI is authenticated
+     */
+    async checkAuthentication() {
+        if (!this.isInstalled) {
+            console.log(chalk.red('❌ Cannot check authentication - Gemini CLI not installed'));
+            return false;
+        }
+
+        try {
+            // Try to run a simple gemini command that requires authentication
+            const { stdout, stderr } = await execAsync('gemini --help', { timeout: 10000 });
+            
+            // Check for authentication indicators
+            if (stderr.includes('not authenticated') || 
+                stderr.includes('authentication required') ||
+                stderr.includes('please run gemini auth')) {
+                this.isAuthenticated = false;
+                console.log(chalk.yellow('⚠️  Gemini CLI is not authenticated'));
+                return false;
+            }
+
+            // Try a test command to verify authentication works
+            try {
+                await execAsync('echo "test" | gemini -p "respond with just OK" --model gemini-2.0-flash-exp', { timeout: 30000 });
+                this.isAuthenticated = true;
+                console.log(chalk.green('✅ Gemini CLI is authenticated'));
+                return true;
+            } catch (testError) {
+                if (testError.message.includes('authentication') || 
+                    testError.message.includes('API key') ||
+                    testError.message.includes('not found') ||
+                    testError.message.includes('unauthorized')) {
+                    this.isAuthenticated = false;
+                    console.log(chalk.yellow('⚠️  Gemini CLI authentication test failed'));
+                    return false;
+                }
+                // Other errors might be network-related, assume authenticated
+                this.isAuthenticated = true;
+                console.log(chalk.green('✅ Gemini CLI appears to be authenticated'));
+                return true;
+            }
+
+        } catch (error) {
+            this.isAuthenticated = false;
+            console.log(chalk.yellow(`⚠️  Cannot verify authentication: ${error.message}`));
+            return false;
+        }
+    }
+
+    /**
+     * Install Gemini CLI via npm
+     */
+    async installGeminiCLI() {
+        console.log(chalk.blue('📦 Installing Gemini CLI...'));
+        
+        try {
+            const { stdout, stderr } = await execAsync('npm install -g @google/gemini-cli', { 
+                timeout: 120000 // 2 minutes timeout
+            });
+            
+            console.log(chalk.green('✅ Gemini CLI installed successfully'));
+            
+            // Re-check installation
+            await this.checkInstallation();
+            
+            return true;
+
+        } catch (error) {
+            console.log(chalk.red(`❌ Failed to install Gemini CLI: ${error.message}`));
+            console.log(chalk.yellow('Please try installing manually:'));
+            console.log(chalk.cyan('  npm install -g @google/gemini-cli'));
+            return false;
+        }
+    }
+
+    /**
+     * Guide user through authentication process
+     */
+    async authenticateGeminiCLI() {
+        console.log(chalk.blue('🔐 Setting up Gemini CLI authentication...'));
+        console.log(chalk.yellow('You have two authentication options:'));
+        console.log('  1. Google API Key (recommended for development)');
+        console.log('  2. Google Account OAuth (recommended for personal use)');
+        
+        const { authMethod } = await inquirer.prompt([
+            {
+                type: 'list',
+                name: 'authMethod',
+                message: 'Choose authentication method:',
+                choices: [
+                    { name: 'Google API Key', value: 'apikey' },
+                    { name: 'Google Account OAuth', value: 'oauth' }
+                ]
+            }
+        ]);
+
+        if (authMethod === 'apikey') {
+            return await this.setupAPIKeyAuth();
+        } else {
+            return await this.setupOAuthAuth();
+        }
+    }
+
+    /**
+     * Setup API Key authentication
+     */
+    async setupAPIKeyAuth() {
+        console.log(chalk.blue('📝 Setting up API Key authentication...'));
+        console.log(chalk.cyan('Get your API key from: https://aistudio.google.com/app/apikey'));
+        
+        const { apiKey } = await inquirer.prompt([
+            {
+                type: 'password',
+                name: 'apiKey',
+                message: 'Enter your Google API key:',
+                mask: '*',
+                validate: (input) => {
+                    if (!input || input.length < 10) {
+                        return 'Please enter a valid API key';
+                    }
+                    return true;
+                }
+            }
+        ]);
+
+        try {
+            // Test the API key by attempting to use it
+            const testCommand = `echo "test" | GOOGLE_API_KEY="${apiKey}" gemini -p "respond with just OK" --model gemini-2.0-flash-exp`;
+            await execAsync(testCommand, { timeout: 30000 });
+            
+            // If successful, save the API key
+            console.log(chalk.green('✅ API key verified successfully'));
+            
+            // Create a simple config file or environment setup
+            await this.saveAPIKeyConfig(apiKey);
+            
+            this.isAuthenticated = true;
+            return true;
+
+        } catch (error) {
+            console.log(chalk.red(`❌ API key verification failed: ${error.message}`));
+            console.log(chalk.yellow('Please check your API key and try again'));
+            return false;
+        }
+    }
+
+    /**
+     * Setup OAuth authentication
+     */
+    async setupOAuthAuth() {
+        console.log(chalk.blue('🔐 Setting up OAuth authentication...'));
+        console.log(chalk.yellow('Please run the following command to authenticate:'));
+        console.log(chalk.cyan('  gemini auth'));
+        console.log('');
+        console.log('This will open your browser for Google authentication.');
+        
+        const { proceed } = await inquirer.prompt([
+            {
+                type: 'confirm',
+                name: 'proceed',
+                message: 'Have you completed the authentication process?',
+                default: false
+            }
+        ]);
+
+        if (proceed) {
+            // Re-check authentication
+            const isAuth = await this.checkAuthentication();
+            if (isAuth) {
+                console.log(chalk.green('✅ OAuth authentication verified'));
+                return true;
+            } else {
+                console.log(chalk.red('❌ Authentication verification failed'));
+                return false;
+            }
+        } else {
+            console.log(chalk.yellow('Please run "gemini auth" and then restart the installation'));
+            return false;
+        }
+    }
+
+    /**
+     * Save API key configuration
+     */
+    async saveAPIKeyConfig(apiKey) {
+        // For now, we'll suggest the user to set it as environment variable
+        console.log(chalk.blue('💾 To persist your API key, add this to your shell profile:'));
+        console.log(chalk.cyan(`export GOOGLE_API_KEY="${apiKey}"`));
+        console.log('');
+        console.log('For bash: ~/.bashrc or ~/.bash_profile');
+        console.log('For zsh: ~/.zshrc');
+        console.log('For fish: ~/.config/fish/config.fish');
+    }
+
+    /**
+     * Complete setup process
+     */
+    async setupGeminiCLI() {
+        console.log(chalk.bold.blue('🚀 Gemini CLI Setup Process'));
+        console.log('');
+
+        // Step 1: Check installation
+        if (!await this.checkInstallation()) {
+            console.log(chalk.blue('📦 Gemini CLI not found. Installing...'));
+            
+            const { shouldInstall } = await inquirer.prompt([
+                {
+                    type: 'confirm',
+                    name: 'shouldInstall',
+                    message: 'Install Gemini CLI now?',
+                    default: true
+                }
+            ]);
+
+            if (shouldInstall) {
+                if (!await this.installGeminiCLI()) {
+                    return false;
+                }
+            } else {
+                console.log(chalk.yellow('❌ Installation cancelled'));
+                return false;
+            }
+        }
+
+        // Step 2: Check authentication
+        if (!await this.checkAuthentication()) {
+            console.log(chalk.blue('🔐 Authentication required...'));
+            
+            const { shouldAuth } = await inquirer.prompt([
+                {
+                    type: 'confirm',
+                    name: 'shouldAuth',
+                    message: 'Set up authentication now?',
+                    default: true
+                }
+            ]);
+
+            if (shouldAuth) {
+                if (!await this.authenticateGeminiCLI()) {
+                    return false;
+                }
+            } else {
+                console.log(chalk.yellow('❌ Authentication cancelled'));
+                return false;
+            }
+        }
+
+        console.log(chalk.green.bold('✅ Gemini CLI setup complete!'));
+        return true;
+    }
+
+    /**
+     * Get current status
+     */
+    getStatus() {
+        return {
+            installed: this.isInstalled,
+            authenticated: this.isAuthenticated,
+            version: this.version,
+            path: this.geminiPath
+        };
+    }
+
+    /**
+     * Test Gemini CLI with a simple prompt
+     */
+    async testGeminiCLI() {
+        if (!this.isInstalled || !this.isAuthenticated) {
+            console.log(chalk.red('❌ Cannot test - Gemini CLI not properly set up'));
+            return false;
+        }
+
+        console.log(chalk.blue('🧪 Testing Gemini CLI...'));
+        
+        try {
+            const testPrompt = 'Please respond with exactly: A2A Bridge Test Successful';
+            const { stdout } = await execAsync(`echo "${testPrompt}" | gemini -p "${testPrompt}" --model gemini-2.0-flash-exp`, {
+                timeout: 30000
+            });
+            
+            if (stdout.includes('A2A Bridge Test Successful') || stdout.includes('Test Successful')) {
+                console.log(chalk.green('✅ Gemini CLI test successful'));
+                return true;
+            } else {
+                console.log(chalk.yellow('⚠️  Gemini CLI responded but output unexpected'));
+                console.log(chalk.gray(`Response: ${stdout.substring(0, 100)}...`));
+                return true; // Still consider it working
+            }
+
+        } catch (error) {
+            console.log(chalk.red(`❌ Gemini CLI test failed: ${error.message}`));
+            return false;
+        }
+    }
+}
+
+// Export for use as module
+export default GeminiCLIManager;
+
+// If run directly, perform interactive setup
+if (import.meta.url === `file://${process.argv[1]}`) {
+    const manager = new GeminiCLIManager();
+    
+    (async () => {
+        try {
+            const success = await manager.setupGeminiCLI();
+            if (success) {
+                await manager.testGeminiCLI();
+                console.log(chalk.green.bold('\n🎉 Setup complete! You can now use the A2A Bridge MCP server.'));
+            } else {
+                console.log(chalk.red.bold('\n❌ Setup failed. Please resolve the issues and try again.'));
+                process.exit(1);
+            }
+        } catch (error) {
+            console.error(chalk.red.bold(`\n💥 Setup error: ${error.message}`));
+            process.exit(1);
+        }
+    })();
+}

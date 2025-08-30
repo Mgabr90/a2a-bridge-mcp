@@ -1,0 +1,463 @@
+#!/usr/bin/env node
+
+/**
+ * Claude Desktop Configuration Manager
+ * Handles automatic detection and configuration of Claude Desktop across platforms
+ */
+
+import fs from 'fs-extra';
+import path from 'path';
+import os from 'os';
+import chalk from 'chalk';
+import inquirer from 'inquirer';
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import { fileURLToPath } from 'url';
+
+const execAsync = promisify(exec);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+class ClaudeDesktopConfigManager {
+    constructor() {
+        this.platform = os.platform();
+        this.configPath = this.getConfigPath();
+        this.backupPath = null;
+        this.currentConfig = null;
+    }
+
+    /**
+     * Get Claude Desktop configuration path for current OS
+     */
+    getConfigPath() {
+        const homeDir = os.homedir();
+        
+        switch (this.platform) {
+            case 'darwin': // macOS
+                return path.join(homeDir, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
+                
+            case 'win32': { // Windows
+                const appData = process.env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+                return path.join(appData, 'Claude', 'claude_desktop_config.json');
+            }
+                
+            case 'linux': // Linux (unofficial support)
+                return path.join(homeDir, '.config', 'Claude', 'claude_desktop_config.json');
+                
+            default:
+                throw new Error(`Unsupported platform: ${this.platform}`);
+        }
+    }
+
+    /**
+     * Check if Claude Desktop is installed
+     */
+    async checkClaudeDesktopInstallation() {
+        try {
+            const configDir = path.dirname(this.configPath);
+            
+            // Check if config directory exists
+            if (!await fs.pathExists(configDir)) {
+                console.log(chalk.yellow(`⚠️  Claude Desktop config directory not found: ${configDir}`));
+                console.log(chalk.blue('This might mean Claude Desktop is not installed or hasn\'t been run yet.'));
+                return false;
+            }
+
+            // On macOS, also check for the app bundle
+            if (this.platform === 'darwin') {
+                const appPaths = [
+                    '/Applications/Claude.app',
+                    path.join(os.homedir(), 'Applications', 'Claude.app')
+                ];
+                
+                const appExists = await Promise.all(appPaths.map(p => fs.pathExists(p)));
+                if (!appExists.some(exists => exists)) {
+                    console.log(chalk.yellow('⚠️  Claude.app not found in Applications folder'));
+                }
+            }
+
+            // On Windows, check for Claude in common installation paths
+            if (this.platform === 'win32') {
+                const possiblePaths = [
+                    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Claude'),
+                    path.join(process.env.PROGRAMFILES || '', 'Claude'),
+                    path.join(process.env['PROGRAMFILES(X86)'] || '', 'Claude')
+                ];
+                
+                const appExists = await Promise.all(possiblePaths.map(p => fs.pathExists(p)));
+                if (!appExists.some(exists => exists)) {
+                    console.log(chalk.yellow('⚠️  Claude Desktop executable not found in common locations'));
+                }
+            }
+
+            console.log(chalk.green(`✅ Claude Desktop config directory found: ${configDir}`));
+            return true;
+
+        } catch (error) {
+            console.log(chalk.red(`❌ Error checking Claude Desktop installation: ${error.message}`));
+            return false;
+        }
+    }
+
+    /**
+     * Load existing configuration
+     */
+    async loadConfig() {
+        try {
+            if (await fs.pathExists(this.configPath)) {
+                const configContent = await fs.readFile(this.configPath, 'utf-8');
+                this.currentConfig = JSON.parse(configContent);
+                console.log(chalk.green(`✅ Loaded existing configuration from ${this.configPath}`));
+                return this.currentConfig;
+            } else {
+                console.log(chalk.blue(`ℹ️  No existing configuration found at ${this.configPath}`));
+                this.currentConfig = { mcpServers: {} };
+                return this.currentConfig;
+            }
+        } catch (error) {
+            console.log(chalk.red(`❌ Error loading configuration: ${error.message}`));
+            if (error.name === 'SyntaxError') {
+                console.log(chalk.yellow('⚠️  Configuration file appears to be corrupted'));
+                const { shouldBackup } = await inquirer.prompt([
+                    {
+                        type: 'confirm',
+                        name: 'shouldBackup',
+                        message: 'Create backup and start with fresh config?',
+                        default: true
+                    }
+                ]);
+                
+                if (shouldBackup) {
+                    await this.backupConfig();
+                    this.currentConfig = { mcpServers: {} };
+                    return this.currentConfig;
+                }
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Create backup of current configuration
+     */
+    async backupConfig() {
+        if (!await fs.pathExists(this.configPath)) {
+            console.log(chalk.blue('ℹ️  No existing config to backup'));
+            return null;
+        }
+
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        this.backupPath = `${this.configPath}.backup-${timestamp}`;
+        
+        try {
+            await fs.copy(this.configPath, this.backupPath);
+            console.log(chalk.green(`✅ Configuration backed up to ${this.backupPath}`));
+            return this.backupPath;
+        } catch (error) {
+            console.log(chalk.red(`❌ Failed to create backup: ${error.message}`));
+            return null;
+        }
+    }
+
+    /**
+     * Add A2A Bridge MCP server to configuration
+     */
+    async addA2ABridgeServer(serverPath) {
+        if (!this.currentConfig) {
+            await this.loadConfig();
+        }
+
+        // Ensure mcpServers exists
+        if (!this.currentConfig.mcpServers) {
+            this.currentConfig.mcpServers = {};
+        }
+
+        // Resolve absolute path to the server
+        const absoluteServerPath = path.resolve(serverPath);
+        
+        // Create MCP server configuration
+        const serverConfig = {
+            command: 'node',
+            args: [absoluteServerPath],
+            env: {
+                'A2A_BRIDGE_MODE': 'mcp',
+                'NODE_ENV': 'production'
+            }
+        };
+
+        // Add to configuration
+        this.currentConfig.mcpServers['a2a-bridge'] = serverConfig;
+        
+        console.log(chalk.green('✅ Added A2A Bridge MCP server to configuration'));
+        return serverConfig;
+    }
+
+    /**
+     * Save configuration to file
+     */
+    async saveConfig() {
+        if (!this.currentConfig) {
+            throw new Error('No configuration to save');
+        }
+
+        try {
+            // Ensure directory exists
+            const configDir = path.dirname(this.configPath);
+            await fs.ensureDir(configDir);
+
+            // Write configuration with proper formatting
+            const configJson = JSON.stringify(this.currentConfig, null, 2);
+            await fs.writeFile(this.configPath, configJson, 'utf-8');
+
+            console.log(chalk.green(`✅ Configuration saved to ${this.configPath}`));
+            return this.configPath;
+
+        } catch (error) {
+            console.log(chalk.red(`❌ Failed to save configuration: ${error.message}`));
+            throw error;
+        }
+    }
+
+    /**
+     * Validate configuration JSON
+     */
+    validateConfig(config = this.currentConfig) {
+        try {
+            // Check basic structure
+            if (!config || typeof config !== 'object') {
+                throw new Error('Configuration must be an object');
+            }
+
+            // Validate mcpServers
+            if (config.mcpServers) {
+                if (typeof config.mcpServers !== 'object') {
+                    throw new Error('mcpServers must be an object');
+                }
+
+                for (const [serverName, serverConfig] of Object.entries(config.mcpServers)) {
+                    if (!serverConfig.command) {
+                        throw new Error(`Server '${serverName}' missing required 'command' field`);
+                    }
+                    
+                    if (serverConfig.args && !Array.isArray(serverConfig.args)) {
+                        throw new Error(`Server '${serverName}' 'args' must be an array`);
+                    }
+                }
+            }
+
+            console.log(chalk.green('✅ Configuration validation passed'));
+            return true;
+
+        } catch (error) {
+            console.log(chalk.red(`❌ Configuration validation failed: ${error.message}`));
+            return false;
+        }
+    }
+
+    /**
+     * Check if A2A Bridge is already configured
+     */
+    isA2ABridgeConfigured() {
+        return this.currentConfig && 
+               this.currentConfig.mcpServers && 
+               this.currentConfig.mcpServers['a2a-bridge'];
+    }
+
+    /**
+     * Remove A2A Bridge server from configuration
+     */
+    removeA2ABridgeServer() {
+        if (this.currentConfig && 
+            this.currentConfig.mcpServers && 
+            this.currentConfig.mcpServers['a2a-bridge']) {
+            
+            delete this.currentConfig.mcpServers['a2a-bridge'];
+            console.log(chalk.green('✅ Removed A2A Bridge MCP server from configuration'));
+            return true;
+        }
+        
+        console.log(chalk.blue('ℹ️  A2A Bridge server not found in configuration'));
+        return false;
+    }
+
+    /**
+     * Display current configuration status
+     */
+    displayStatus() {
+        console.log(chalk.bold.blue('\n📋 Claude Desktop Configuration Status'));
+        console.log(`Platform: ${this.platform}`);
+        console.log(`Config Path: ${this.configPath}`);
+        console.log(`Config Exists: ${fs.existsSync(this.configPath) ? 'Yes' : 'No'}`);
+        
+        if (this.currentConfig) {
+            const serverCount = Object.keys(this.currentConfig.mcpServers || {}).length;
+            console.log(`MCP Servers Configured: ${serverCount}`);
+            
+            if (this.isA2ABridgeConfigured()) {
+                console.log(chalk.green('✅ A2A Bridge MCP Server: Configured'));
+            } else {
+                console.log(chalk.yellow('⚠️  A2A Bridge MCP Server: Not configured'));
+            }
+            
+            // List all configured servers
+            if (serverCount > 0) {
+                console.log('\nConfigured Servers:');
+                for (const [name, config] of Object.entries(this.currentConfig.mcpServers)) {
+                    console.log(`  - ${name}: ${config.command} ${(config.args || []).join(' ')}`);
+                }
+            }
+        }
+    }
+
+    /**
+     * Restart Claude Desktop (if running)
+     */
+    async restartClaudeDesktop() {
+        console.log(chalk.blue('🔄 Attempting to restart Claude Desktop...'));
+        
+        try {
+            switch (this.platform) {
+                case 'darwin':
+                    // Kill Claude if running, then restart
+                    try {
+                        await execAsync('pkill -f "Claude"');
+                        console.log(chalk.yellow('Claude Desktop was closed'));
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                        await execAsync('open -a Claude');
+                        console.log(chalk.green('✅ Claude Desktop restarted'));
+                    } catch (error) {
+                        console.log(chalk.blue('ℹ️  Claude Desktop may not have been running'));
+                    }
+                    break;
+                    
+                case 'win32':
+                    try {
+                        await execAsync('taskkill /f /im Claude.exe');
+                        console.log(chalk.yellow('Claude Desktop was closed'));
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                        // Try to start Claude (path may vary)
+                        const startPaths = [
+                            path.join(process.env.LOCALAPPDATA, 'Programs', 'Claude', 'Claude.exe'),
+                            path.join(process.env.PROGRAMFILES, 'Claude', 'Claude.exe')
+                        ];
+                        
+                        for (const startPath of startPaths) {
+                            if (await fs.pathExists(startPath)) {
+                                await execAsync(`"${startPath}"`);
+                                console.log(chalk.green('✅ Claude Desktop restarted'));
+                                return;
+                            }
+                        }
+                        
+                        console.log(chalk.yellow('⚠️  Please manually restart Claude Desktop'));
+                    } catch (error) {
+                        console.log(chalk.blue('ℹ️  Claude Desktop may not have been running'));
+                    }
+                    break;
+                    
+                default:
+                    console.log(chalk.yellow('⚠️  Auto-restart not supported on this platform'));
+                    console.log('Please manually restart Claude Desktop');
+            }
+            
+        } catch (error) {
+            console.log(chalk.yellow(`⚠️  Could not restart Claude Desktop: ${error.message}`));
+            console.log('Please manually restart Claude Desktop to apply changes');
+        }
+    }
+
+    /**
+     * Interactive configuration setup
+     */
+    async interactiveSetup(serverPath) {
+        console.log(chalk.bold.blue('🔧 Claude Desktop Configuration Setup'));
+        console.log(`Target config file: ${this.configPath}\n`);
+
+        // Check if Claude Desktop is installed
+        await this.checkClaudeDesktopInstallation();
+
+        // Load existing configuration
+        await this.loadConfig();
+
+        // Check if already configured
+        if (this.isA2ABridgeConfigured()) {
+            console.log(chalk.yellow('⚠️  A2A Bridge is already configured'));
+            
+            const { action } = await inquirer.prompt([
+                {
+                    type: 'list',
+                    name: 'action',
+                    message: 'What would you like to do?',
+                    choices: [
+                        { name: 'Update existing configuration', value: 'update' },
+                        { name: 'Keep existing configuration', value: 'keep' },
+                        { name: 'Remove A2A Bridge configuration', value: 'remove' }
+                    ]
+                }
+            ]);
+
+            if (action === 'keep') {
+                console.log(chalk.green('✅ Keeping existing configuration'));
+                return true;
+            } else if (action === 'remove') {
+                this.removeA2ABridgeServer();
+                await this.saveConfig();
+                console.log(chalk.green('✅ A2A Bridge configuration removed'));
+                return true;
+            }
+        }
+
+        // Create backup
+        await this.backupConfig();
+
+        // Add A2A Bridge server
+        await this.addA2ABridgeServer(serverPath);
+
+        // Validate configuration
+        if (!this.validateConfig()) {
+            console.log(chalk.red('❌ Configuration validation failed'));
+            return false;
+        }
+
+        // Save configuration
+        await this.saveConfig();
+
+        // Ask about restarting Claude Desktop
+        const { shouldRestart } = await inquirer.prompt([
+            {
+                type: 'confirm',
+                name: 'shouldRestart',
+                message: 'Restart Claude Desktop to apply changes?',
+                default: true
+            }
+        ]);
+
+        if (shouldRestart) {
+            await this.restartClaudeDesktop();
+        } else {
+            console.log(chalk.yellow('⚠️  Please manually restart Claude Desktop to apply changes'));
+        }
+
+        console.log(chalk.green.bold('\n✅ Configuration setup complete!'));
+        return true;
+    }
+}
+
+// Export for use as module
+export default ClaudeDesktopConfigManager;
+
+// If run directly, perform interactive configuration
+if (import.meta.url === `file://${process.argv[1]}`) {
+    const manager = new ClaudeDesktopConfigManager();
+    
+    (async () => {
+        try {
+            // Use a default server path for testing
+            const defaultServerPath = path.join(__dirname, '..', 'dist', 'index.js');
+            await manager.interactiveSetup(defaultServerPath);
+        } catch (error) {
+            console.error(chalk.red.bold(`\n💥 Configuration error: ${error.message}`));
+            process.exit(1);
+        }
+    })();
+}
